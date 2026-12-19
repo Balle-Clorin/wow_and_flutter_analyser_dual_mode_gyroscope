@@ -88,6 +88,15 @@ def render():
             help="Defaults to the top of the AES6 Flutter band (100 Hz) so "
                  "nothing within the standard's own defined coverage is touched.")
 
+    st.sidebar.subheader("FFT plot")
+    FFT_AMPLITUDE_MODE = st.sidebar.toggle(
+        "FFT y-axis: plain % amplitude (instead of ASD)", value=True,
+        help="Off: amplitude spectral density (%RMS/√Hz) — suited to broadband "
+             "noise, but tone heights grow with capture length. On: plain peak "
+             "amplitude in % — tone heights match the summary readings and "
+             "are comparable between recordings of different length. Affects "
+             "only this app's FFT plot, not Shaknspin's own spectrum.")
+
     st.sidebar.subheader("Polar wow plot")
     POLAR_DIVISION_PCT = st.sidebar.number_input(
         "Radial scale (%/division)", min_value=0.01, max_value=2.0,
@@ -410,11 +419,31 @@ def render():
 
         ax4 = fig.add_subplot(gs[2, 0])
         plot_mask = fft_freqs > 0
-        ax4.plot(fft_freqs[plot_mask], fft_asd[plot_mask], color="#00e0a0", linewidth=1.0)
+        if FFT_AMPLITUDE_MODE:
+            fft_y, fft_y_label = fft_mag, "Deviation amplitude (% peak)"
+        else:
+            fft_y, fft_y_label = fft_asd, "Deviation ASD (%RMS/√Hz)"
+        ax4.plot(fft_freqs[plot_mask], fft_y[plot_mask], color="#00e0a0", linewidth=1.0)
+
+        def _mark_peak(f_c, amp_pct, lo, hi, color, tag):
+            """Dashed line at the peak frequency, legend entry and an on-plot
+            label showing the % amplitude (same value as the summary panel)."""
+            ax4.axvline(f_c, color=color, linestyle="--", linewidth=0.8,
+                        label=f"{tag} ≈ {f_c:.3f} Hz, {amp_pct:.3f} %")
+            band = (fft_freqs >= lo) & (fft_freqs <= hi) & (fft_freqs > 0)
+            if np.any(band):
+                j = np.argmax(fft_y[band])
+                ax4.annotate(f"{tag}\n{amp_pct:.3f} %",
+                             xy=(fft_freqs[band][j], fft_y[band][j]),
+                             xytext=(6, 4), textcoords="offset points",
+                             color=color, fontsize=17, fontweight="bold",
+                             ha="left", va="bottom")
+
         if f1 is not None:
-            ax4.axvline(f1, color="yellow", linestyle="--", linewidth=0.8, label=f"1×rev ≈ {f1:.3f} Hz")
+            _mark_peak(f1, a1, rev_freq * 0.7, rev_freq * 1.3, "yellow", "1×rev")
         if f2 is not None:
-            ax4.axvline(f2, color="orange", linestyle="--", linewidth=0.8, label=f"2×rev ≈ {f2:.3f} Hz")
+            _mark_peak(f2, a2, rev_freq * 1.7, rev_freq * 2.3, "orange", "2×rev")
+        ax4.set_ylim(0, 1.3 * np.max(fft_y[plot_mask]))  # headroom for peak labels
         ax4.set_xscale("log")
         ax4.set_xlim(fft_freqs[fft_freqs > 0].min(), nyq)
         tick_candidates = [v for v in [0.1, 1, 10, 100] if v < nyq]
@@ -423,7 +452,7 @@ def render():
         ax4.set_xticklabels([f"{v:g}" if v != nyq else f"{np.floor(v * 10) / 10:.1f}" for v in tick_vals])
         ax4.xaxis.set_minor_formatter(plt.NullFormatter())
         ax4.set_xlabel("Frequency (Hz)")
-        ax4.set_ylabel("Deviation ASD (%RMS/√Hz)")
+        ax4.set_ylabel(fft_y_label)
         ax4.set_title("FFT of speed deviation")
         ax4.legend(loc="best", fontsize=16)
         ax4.grid(alpha=0.2, which="both")
