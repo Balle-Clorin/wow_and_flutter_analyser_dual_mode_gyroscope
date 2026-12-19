@@ -13,6 +13,7 @@ used here is independently derived from scratch — see the "WEIGHTING
 FILTER" section below for the full derivation and fit-quality numbers.
 """
 
+import re
 from io import StringIO
 
 import numpy as np
@@ -22,6 +23,21 @@ from matplotlib.gridspec import GridSpec
 from scipy.signal import butter, filtfilt
 from scipy.integrate import cumulative_trapezoid
 import streamlit as st
+
+
+_SUPERSCRIPTS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
+# "3.002×10^-2", "3.002 x 10^-2", "3.002*10^-2", "3.002×10⁻²" -> "3.002E-2"
+_SCI_CARET = re.compile(r"(?<=\d)[ \t]*[×xX*·][ \t]*10[ \t]*\^[ \t]*\(?[ \t]*([+-]?\d+)[ \t]*\)?")
+_SCI_SUPER = re.compile(r"(?<=\d)[ \t]*[×xX*·][ \t]*10([⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)")
+
+
+def normalize_numbers(text):
+    """Convert alternative scientific-notation styles to plain 'E' notation so
+    pandas can parse them: '3.498E0' (Format 1) and '3.493×10^0' (Format 2),
+    plus Unicode minus signs and superscript exponents."""
+    text = text.replace("\u2212", "-").replace("\u2013", "-").lstrip("\ufeff")
+    text = _SCI_SUPER.sub(lambda m: "E" + m.group(1).translate(_SUPERSCRIPTS), text)
+    return _SCI_CARET.sub(r"E\1", text)
 
 
 def render():
@@ -170,7 +186,8 @@ def render():
         return
 
     try:
-        raw_bytes = uploaded_file.getvalue().decode("utf-8", errors="replace")
+        raw_bytes = normalize_numbers(
+            uploaded_file.getvalue().decode("utf-8", errors="replace"))
         df = pd.read_csv(StringIO(raw_bytes))
         df.columns = [c.strip() for c in df.columns]
 
@@ -180,6 +197,12 @@ def render():
         if missing:
             st.error(f"Missing expected column(s): {missing}. "
                      f"Columns found: {list(df.columns)}")
+            return
+
+        try:
+            df = df[required_cols].astype(float).reset_index(drop=True)
+        except ValueError as e:
+            st.error(f"Could not convert numeric columns to numbers: {e}")
             return
 
         t = df["Time (s)"].values
