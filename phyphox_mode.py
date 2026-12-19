@@ -113,7 +113,7 @@ def render():
 
     st.sidebar.subheader("FFT plot")
     FFT_AMPLITUDE_MODE = st.sidebar.toggle(
-        "FFT y-axis: plain % amplitude (instead of ASD)", value=False,
+        "FFT y-axis: plain % amplitude (instead of ASD)", value=True,
         help="Off: amplitude spectral density (%RMS/√Hz) — suited to broadband "
              "noise, but tone heights grow with capture length. On: plain peak "
              "amplitude in % — tone heights match the summary readings and "
